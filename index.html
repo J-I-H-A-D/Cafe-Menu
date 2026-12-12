@@ -210,7 +210,8 @@ li>span:first-child{flex:1}li{align-items:center}
 #bar{position:fixed;left:16px;right:16px;bottom:12px;max-width:608px;margin:auto;height:52px;background:#f7bb10;color:#0d4544;z-index:3}
 #order{box-sizing:border-box;width:min(92vw,420px);max-height:85vh;border:0;border-radius:16px;padding:16px;font:15px Poppins,system-ui,sans-serif;color:#1d2b2a}
 #order::backdrop{background:#000a}
-#order input{box-sizing:border-box;width:100%;height:44px;margin-top:8px;padding:0 12px;border:1px solid #999;border-radius:10px;font:16px Poppins,system-ui,sans-serif}
+#order [hidden]{display:none}
+#order input,#order select{box-sizing:border-box;width:100%;height:44px;margin-top:8px;padding:0 12px;border:1px solid #999;border-radius:10px;font:16px Poppins,system-ui,sans-serif}
 #order .ob{width:100%;margin-top:10px;height:46px}
 </style>
 <button id="bar" class="ob" hidden></button>
@@ -220,7 +221,18 @@ li>span:first-child{flex:1}li{align-items:center}
 <p><b id="total"></b></p>
 <form id="send">
 <input id="who" required placeholder="Your name" autocomplete="name">
-<input id="where" required placeholder="Table number, or Parcel">
+<select id="type" aria-label="Order type">
+<option value="Table">Eat here</option>
+<option value="Parcel">Parcel (I will collect)</option>
+<option value="Delivery">Home delivery</option>
+</select>
+<input id="where" required placeholder="Table number">
+<div id="delivery" hidden>
+<button type="button" class="ob" id="locate">📍 Add my current location</button>
+<p id="locstatus" role="status" style="margin:6px 0 0"></p>
+<input id="address" placeholder="Address or landmark">
+<input id="phone" type="tel" placeholder="Phone number">
+</div>
 <input id="note" placeholder="Note, e.g. less sugar (optional)">
 <button class="ob" style="background:#128c4a">Send order on WhatsApp</button>
 </form>
@@ -277,11 +289,35 @@ function draw() {
 $('bar').onclick = () => $('order').showModal();
 $('close').onclick = () => $('order').close();
 $('clear').onclick = () => { for (const n in cart) cart[n] = 0; draw(); $('order').close(); };
+let spot = '';
+$('type').onchange = () => {
+  const t = $('type').value;
+  $('where').hidden = t !== 'Table';
+  $('where').required = t === 'Table';
+  $('delivery').hidden = t !== 'Delivery';
+  $('phone').required = t === 'Delivery';
+};
+$('locate').onclick = () => {
+  const say = (m) => { $('locstatus').textContent = m; };
+  const fail = () => say('Could not get your location. Allow location access, or type your address.');
+  if (!navigator.geolocation) { fail(); return; }
+  say('Finding your location…');
+  navigator.geolocation.getCurrentPosition((p) => {
+    spot = 'https://maps.google.com/?q=' + p.coords.latitude.toFixed(6) + ',' + p.coords.longitude.toFixed(6);
+    say('✅ Location added');
+  }, fail, { enableHighAccuracy: true, timeout: 15000 });
+};
 $('send').onsubmit = (e) => {
   e.preventDefault();
   if (!chosen().length) return;
   if (!WHATSAPP_NUMBER) { alert('Ordering is not set up yet. Please order at the counter.'); return; }
-  const text = ['*New order - God\'s Own Cafe*', 'Name: ' + $('who').value, 'Table: ' + $('where').value, '',
+  const type = $('type').value;
+  const address = $('address').value.trim();
+  if (type === 'Delivery' && !spot && !address) { $('locstatus').textContent = 'Add your location or type your address.'; return; }
+  const info = type === 'Table' ? ['Table: ' + $('where').value]
+    : type === 'Parcel' ? ['Parcel (will collect)']
+    : ['*Home delivery*', 'Phone: ' + $('phone').value, address ? 'Address: ' + address : '', spot ? 'Location: ' + spot : ''].filter(Boolean);
+  const text = ['*New order - God\'s Own Cafe*', 'Name: ' + $('who').value, ...info, '',
     ...chosen().map((n) => cart[n] + ' x ' + n + ' = ₹' + cart[n] * items[n].price), '',
     '*Total: ₹' + total() + '*', $('note').value ? 'Note: ' + $('note').value : ''].join('\n').trim();
   location.href = 'https://wa.me/' + WHATSAPP_NUMBER + '?text=' + encodeURIComponent(text);
