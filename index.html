@@ -297,15 +297,14 @@ root.querySelector('[data-empty]').style.display = found ? 'none' : 'block';
 <input id="phone" type="tel" placeholder="Phone number">
 </div>
 <input id="note" placeholder="Note, e.g. less sugar (optional)">
-<button class="ob" style="background:#128c4a">Send order on WhatsApp</button>
+<button class="ob" id="place" style="background:#128c4a">Place order</button>
+<p id="sent" role="status"></p>
 </form>
 <button class="ob" id="close">Add more items</button>
 <button class="ob" id="clear" style="background:#777">Clear order</button>
 </dialog>
 <script>
 (() => {
-// Cafe WhatsApp number: country code + number, digits only. Example: 919876543210
-const WHATSAPP_NUMBER = '917306966910';
 // Same database link as the billing site
 const ORDERS_URL = 'https://script.google.com/macros/s/AKfycbzJpS_mCcB4mS0zChywHeYDvb6VmBena8l3AsPcK5AD5war0V7sOVtqvU-XaMmGhmbTMQ/exec';
 const $ = (id) => document.getElementById(id);
@@ -372,32 +371,39 @@ $('locate').onclick = () => {
     say('✅ Location added');
   }, fail, { enableHighAccuracy: true, timeout: 15000 });
 };
-$('send').onsubmit = (e) => {
+let orderId = '';
+$('send').onsubmit = async (e) => {
   e.preventDefault();
   if (!chosen().length) return;
-  if (!WHATSAPP_NUMBER) { alert('Ordering is not set up yet. Please order at the counter.'); return; }
+  const say = (m) => { $('sent').textContent = m; };
   const type = $('type').value;
   const address = $('address').value.trim();
   if (type === 'Delivery' && !spot && !address) { $('locstatus').textContent = 'Add your location or type your address.'; return; }
-  const info = type === 'Table' ? ['Table: ' + $('where').value]
-    : type === 'Parcel' ? ['Parcel (will collect)']
-    : ['*Home delivery*', 'Phone: ' + $('phone').value, address ? 'Address: ' + address : '', spot ? 'Location: ' + spot : ''].filter(Boolean);
-  const text = ['*New order - God\'s Own Cafe*', 'Name: ' + $('who').value, ...info, '',
-    ...chosen().map((n) => cart[n] + ' x ' + n + ' = ₹' + cart[n] * items[n].price), '',
-    '*Total: ₹' + total() + '*', $('note').value ? 'Note: ' + $('note').value : ''].join('\n').trim();
-  // Copy of the order for the staff orders page. WhatsApp still opens if this fails.
+  // The same id is used if the customer tries again, so the order is not shown twice
+  orderId = orderId || Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const order = {
-    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
-    name: $('who').value, type, note: $('note').value, total: total(),
+    id: orderId, name: $('who').value, type, note: $('note').value, total: total(),
     table: type === 'Table' ? $('where').value : '',
     phone: type === 'Delivery' ? $('phone').value : '',
     address: type === 'Delivery' ? address : '',
     location: type === 'Delivery' ? spot : '',
     items: chosen().map((n) => [n, cart[n], cart[n] * items[n].price])
   };
-  fetch(ORDERS_URL, { method: 'POST', mode: 'no-cors', keepalive: true, body: JSON.stringify({ order, ops: [] }) }).catch(() => {});
-  location.href = 'https://wa.me/' + WHATSAPP_NUMBER + '?text=' + encodeURIComponent(text);
+  $('place').disabled = true;
+  say('Sending your order…');
+  try {
+    const data = await (await fetch(ORDERS_URL, { method: 'POST', body: JSON.stringify({ order, ops: [] }) })).json();
+    if (!data.ok) throw 0;
+    orderId = '';
+    for (const n in cart) cart[n] = 0;
+    draw();
+    say('✅ Order sent. Thank you!');
+  } catch (err) {
+    say('⚠️ We could not confirm your order. Try again or tell us at the counter.');
+  }
+  $('place').disabled = false;
 };
+$('bar').addEventListener('click', () => { $('sent').textContent = ''; });
 draw();
 })();
 </script>
